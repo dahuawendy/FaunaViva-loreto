@@ -1,4 +1,4 @@
-import { useCallback, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import LoretoMap from './components/LoretoMap'
 import {
   LEGAL_FRAMEWORK,
@@ -10,24 +10,86 @@ import {
   SPECIES_CATEGORIES,
   SPECIES_LIST,
   TRAFFICKING_GALLERY,
+  UI_TEXT,
 } from './data/faunaData'
 import './App.css'
 
+function PeruFlag() {
+  return (
+    <svg className="flag-svg" viewBox="0 0 18 12" aria-hidden="true">
+      <rect width="6" height="12" x="0" y="0" fill="#D91023" />
+      <rect width="6" height="12" x="6" y="0" fill="#FFFFFF" />
+      <rect width="6" height="12" x="12" y="0" fill="#D91023" />
+    </svg>
+  )
+}
+
+function UsaFlag() {
+  return (
+    <svg className="flag-svg" viewBox="0 0 18 12" aria-hidden="true">
+      <rect width="18" height="12" fill="#FFFFFF" />
+      <rect width="18" height="1.7" y="0" fill="#B22234" />
+      <rect width="18" height="1.7" y="3.4" fill="#B22234" />
+      <rect width="18" height="1.7" y="6.8" fill="#B22234" />
+      <rect width="18" height="1.8" y="10.2" fill="#B22234" />
+      <rect width="8" height="6.8" x="0" y="0" fill="#3C3B6E" />
+    </svg>
+  )
+}
+
+function formatExactAddress(data) {
+  const addr = data?.address
+  if (!addr) {
+    return data?.display_name ?? ''
+  }
+
+  const street = [addr.road, addr.house_number].filter(Boolean).join(' ')
+  const area = addr.neighbourhood || addr.suburb || addr.quarter || addr.hamlet
+  const city = addr.city || addr.town || addr.village || addr.municipality
+  const region = addr.state || addr.region
+
+  const parts = [street, area, city, region].filter(Boolean)
+  if (parts.length > 0) {
+    return parts.join(', ')
+  }
+  return data.display_name ?? ''
+}
+
 function App() {
+  const [lang, setLang] = useState('es')
   const [menuOpen, setMenuOpen] = useState(false)
   const [activeCategory, setActiveCategory] = useState('all')
   const [searchTerm, setSearchTerm] = useState('')
 
-  const [caseType, setCaseType] = useState('Venta ilegal en mercado o vía pública')
+  const [caseTypeIndex, setCaseTypeIndex] = useState(0)
   const [speciesDesc, setSpeciesDesc] = useState('')
   const [locationDesc, setLocationDesc] = useState('')
   const [extraNotes, setExtraNotes] = useState('')
-  const [gpsStatus, setGpsStatus] = useState('GPS')
-  const [copyFeedback, setCopyFeedback] = useState('')
+  const [gpsStatus, setGpsStatus] = useState('idle')
+  const [gpsFeedback, setGpsFeedback] = useState('')
 
   const [selectedCenterId, setSelectedCenterId] = useState(null)
 
-  const filteredSpecies = SPECIES_LIST.filter((item) => {
+  const t = UI_TEXT[lang]
+  const categories = SPECIES_CATEGORIES[lang]
+  const gallery = TRAFFICKING_GALLERY[lang]
+  const problemCards = PROBLEM_CARDS[lang]
+  const legal = LEGAL_FRAMEWORK[lang]
+  const speciesList = SPECIES_LIST[lang]
+  const preventionCitizens = PREVENTION_CITIZENS[lang]
+  const preventionTourists = PREVENTION_TOURISTS[lang]
+  const rescueCenters = RESCUE_CENTERS[lang]
+  const officialChannels = OFFICIAL_CHANNELS[lang]
+
+  useEffect(() => {
+    document.documentElement.lang = lang
+  }, [lang])
+
+  const toggleLanguage = () => {
+    setLang((prev) => (prev === 'es' ? 'en' : 'es'))
+  }
+
+  const filteredSpecies = speciesList.filter((item) => {
     const matchesCategory = activeCategory === 'all' || item.category === activeCategory
     const query = searchTerm.trim().toLowerCase()
     const matchesSearch =
@@ -39,16 +101,59 @@ function App() {
   })
 
   const selectedCenter =
-    RESCUE_CENTERS.find((center) => center.id === selectedCenterId) ?? null
+    rescueCenters.find((center) => center.id === selectedCenterId) ?? null
 
   const handleSelectCenter = useCallback((centerId) => {
     setSelectedCenterId((prev) => (prev === centerId ? prev : centerId))
   }, [])
 
-  const buildReportMessage = () =>
-    [
+  const handleUseGps = () => {
+    if (!navigator.geolocation) {
+      setGpsFeedback(t.help.gpsUnsupported)
+      return
+    }
+
+    setGpsStatus('loading')
+    setGpsFeedback('')
+
+    navigator.geolocation.getCurrentPosition(
+      async (position) => {
+        const { latitude, longitude } = position.coords
+        try {
+          const response = await fetch(
+            `https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${latitude}&lon=${longitude}&addressdetails=1&accept-language=${lang}`,
+          )
+          if (!response.ok) {
+            throw new Error('Reverse geocoding failed')
+          }
+          const data = await response.json()
+          const exactAddress = formatExactAddress(data)
+          if (exactAddress) {
+            setLocationDesc(exactAddress)
+            setGpsStatus('ready')
+          } else {
+            setGpsStatus('idle')
+            setGpsFeedback(t.help.gpsNoAddress)
+          }
+        } catch {
+          setGpsStatus('idle')
+          setGpsFeedback(t.help.gpsNoAddress)
+        }
+      },
+      () => {
+        setGpsStatus('idle')
+        setGpsFeedback(t.help.gpsDenied)
+      },
+      { enableHighAccuracy: true, timeout: 10000 },
+    )
+  }
+
+  const handleWhatsAppSubmit = (event) => {
+    event.preventDefault()
+    const selectedCaseType = t.help.caseTypes[caseTypeIndex] ?? t.help.caseTypes[0]
+    const message = [
       '*REPORTE ANÓNIMO - FAUNAVIVA LORETO*',
-      `• Situación: ${caseType}`,
+      `• Situación: ${selectedCaseType}`,
       `• Especie / Descripción: ${speciesDesc.trim() || 'No especificada'}`,
       `• Ubicación en Loreto: ${locationDesc.trim() || 'No especificada'}`,
       extraNotes.trim() ? `• Detalles adicionales: ${extraNotes.trim()}` : null,
@@ -57,45 +162,16 @@ function App() {
       .filter(Boolean)
       .join('\n')
 
-  const handleUseGps = () => {
-    if (!navigator.geolocation) {
-      setCopyFeedback('Tu navegador no admite geolocalización. Escribe la dirección manualmente.')
-      return
-    }
-    setGpsStatus('...')
-    navigator.geolocation.getCurrentPosition(
-      (position) => {
-        const { latitude, longitude } = position.coords
-        setLocationDesc(`GPS: ${latitude.toFixed(5)}, ${longitude.toFixed(5)} (Loreto)`)
-        setGpsStatus('Listo')
-        setCopyFeedback('')
-      },
-      () => {
-        setGpsStatus('GPS')
-        setCopyFeedback('No se pudo obtener el GPS. Ingresa el distrito o referencia manualmente.')
-      },
-    )
-  }
-
-  const handleWhatsAppSubmit = (event) => {
-    event.preventDefault()
-    const message = buildReportMessage()
     const whatsappUrl = `https://wa.me/51947588269?text=${encodeURIComponent(message)}`
     window.open(whatsappUrl, '_blank', 'noopener,noreferrer')
   }
 
-  const handleCopyReport = async () => {
-    if (!speciesDesc.trim() || !locationDesc.trim()) {
-      setCopyFeedback('Completa al menos la especie y la ubicación antes de copiar el reporte.')
-      return
-    }
-    try {
-      await navigator.clipboard.writeText(buildReportMessage())
-      setCopyFeedback('Texto copiado. Puedes pegarlo en la plataforma web oficial de SERFOR.')
-    } catch {
-      setCopyFeedback('No se pudo copiar automáticamente; usa el botón de envío a SERFOR.')
-    }
-  }
+  const gpsButtonText =
+    gpsStatus === 'loading'
+      ? t.help.gpsLoading
+      : gpsStatus === 'ready'
+        ? t.help.gpsReady
+        : t.help.gpsBtn
 
   return (
     <>
@@ -111,16 +187,31 @@ function App() {
           </a>
 
           <nav className="nav-links" aria-label="Navegación principal">
-            <a href="#problema">El Problema</a>
-            <a href="#identificar">Especies</a>
-            <a href="#marco-legal">Marco Legal</a>
-            <a href="#prevenir">Prevención</a>
-            <a href="#ayudar">Centros y Canales</a>
+            <a href="#problema">{t.nav.problem}</a>
+            <a href="#identificar">{t.nav.species}</a>
+            <a href="#marco-legal">{t.nav.legal}</a>
+            <a href="#prevenir">{t.nav.prevent}</a>
+            <a href="#ayudar">{t.nav.help}</a>
           </nav>
 
           <div className="nav-actions">
+            <button
+              type="button"
+              className="lang-toggle nav-desktop-lang"
+              onClick={toggleLanguage}
+              aria-label="Traductor Español / Inglés"
+              title="Traductor Esp-Eng"
+            >
+              <span className="lang-label">{t.nav.translatorLabel}</span>
+              <PeruFlag />
+              <span className={`lang-code ${lang === 'es' ? 'active' : ''}`}>Esp</span>
+              <span className="lang-sep">-</span>
+              <span className={`lang-code ${lang === 'en' ? 'active' : ''}`}>Eng</span>
+              <UsaFlag />
+            </button>
+
             <a href="#reportar" className="btn btn-alert btn-sm nav-desktop-cta">
-              Alerta Anónima
+              {t.nav.alertBtn}
             </a>
             <button
               type="button"
@@ -136,23 +227,36 @@ function App() {
 
         <nav className={`mobile-menu ${menuOpen ? 'open' : ''}`} aria-label="Menú móvil">
           <a href="#problema" onClick={() => setMenuOpen(false)}>
-            El Problema en Loreto
+            {t.nav.mobileProblem}
           </a>
           <a href="#identificar" onClick={() => setMenuOpen(false)}>
-            Guía de Identificación
+            {t.nav.mobileSpecies}
           </a>
           <a href="#marco-legal" onClick={() => setMenuOpen(false)}>
-            Marco Legal en Perú
+            {t.nav.mobileLegal}
           </a>
           <a href="#prevenir" onClick={() => setMenuOpen(false)}>
-            Prevención y Educación
+            {t.nav.mobilePrevent}
           </a>
           <a href="#ayudar" onClick={() => setMenuOpen(false)}>
-            Centros y Canales
+            {t.nav.mobileHelp}
           </a>
           <a href="#reportar" onClick={() => setMenuOpen(false)}>
-            Reportar de forma anónima
+            {t.nav.mobileAlert}
           </a>
+          <button
+            type="button"
+            className="lang-toggle lang-toggle--mobile"
+            onClick={toggleLanguage}
+            aria-label="Traductor Español / Inglés"
+          >
+            <span className="lang-label">{t.nav.translatorLabel}</span>
+            <PeruFlag />
+            <span className={`lang-code ${lang === 'es' ? 'active' : ''}`}>Esp</span>
+            <span className="lang-sep">-</span>
+            <span className={`lang-code ${lang === 'en' ? 'active' : ''}`}>Eng</span>
+            <UsaFlag />
+          </button>
         </nav>
       </header>
 
@@ -161,34 +265,24 @@ function App() {
         <section id="inicio" className="hero">
           <div className="container hero-grid">
             <div>
-              <span className="badge-pill">Amazonía Peruana · Región Loreto</span>
-              <h1>Tecnología que protege, conciencia que libera</h1>
-              <p className="hero-lead">
-                El tráfico ilegal de fauna silvestre amenaza la biodiversidad de Loreto y condena a
-                aves, primates, tortugas y manatíes al cautiverio. Infórmate, reconoce las especies
-                vulnerables y reporta de manera segura.
-              </p>
+              <span className="badge-pill">{t.hero.badge}</span>
+              <h1>{t.hero.title}</h1>
+              <p className="hero-lead">{t.hero.lead}</p>
               <div className="hero-actions">
                 <a href="#ayudar" className="btn btn-primary">
-                  Conoce cómo ayudar
+                  {t.hero.ctaPrimary}
                 </a>
                 <a href="#reportar" className="btn btn-alert">
-                  Alerta / Reporte Anónimo
+                  {t.hero.ctaAlert}
                 </a>
               </div>
             </div>
 
             <figure className="hero-photo-card">
-              <img
-                src="/images/rescate-cautiverio.jpg"
-                alt="Mono araña rescatado del tráfico ilegal de fauna silvestre en rehabilitación"
-              />
+              <img src="/images/rescate-cautiverio.jpg" alt={t.hero.photoAlt} />
               <figcaption className="hero-photo-caption">
-                <strong>Rescatado del tráfico ilegal de fauna silvestre</strong>
-                <p>
-                  Cada denuncia anónima oportuna ayuda a rescatar especies amazónicas para
-                  rehabilitarlas y proteger su hábitat.
-                </p>
+                <strong>{t.hero.photoTitle}</strong>
+                <p>{t.hero.photoDesc}</p>
               </figcaption>
             </figure>
           </div>
@@ -198,16 +292,13 @@ function App() {
         <section id="problema" className="section">
           <div className="container">
             <div className="section-header">
-              <span className="eyebrow">Dar a conocer</span>
-              <h2>La realidad del tráfico ilegal de fauna en Loreto</h2>
-              <p>
-                Detrás de cada animal vendido como mascota o exhibido ilegalmente existe captura
-                clandestina, maltrato y pérdida irreversible para nuestros bosques amazónicos.
-              </p>
+              <span className="eyebrow">{t.problem.eyebrow}</span>
+              <h2>{t.problem.title}</h2>
+              <p>{t.problem.subtitle}</p>
             </div>
 
             <div className="grid-3 gallery-grid">
-              {TRAFFICKING_GALLERY.map((item) => (
+              {gallery.map((item) => (
                 <article key={item.id} className="card photo-card">
                   <div className="photo-card-media">
                     <img src={item.image} alt={item.alt} loading="lazy" />
@@ -222,7 +313,7 @@ function App() {
             </div>
 
             <div className="grid-2">
-              {PROBLEM_CARDS.map((card) => (
+              {problemCards.map((card) => (
                 <article key={card.id} className="card photo-card">
                   <div className="photo-card-media photo-card-media--tall">
                     <img src={card.image} alt={card.imageAlt} loading="lazy" />
@@ -242,17 +333,14 @@ function App() {
         <section id="identificar" className="section section-alt">
           <div className="container">
             <div className="section-header">
-              <span className="eyebrow">Identificar</span>
-              <h2>Guía de especies vulnerables en Loreto</h2>
-              <p>
-                Conoce qué especies sufren mayor presión por el comercio ilícito y por qué nunca
-                deben vivir como mascotas.
-              </p>
+              <span className="eyebrow">{t.species.eyebrow}</span>
+              <h2>{t.species.title}</h2>
+              <p>{t.species.subtitle}</p>
             </div>
 
             <div className="species-controls">
               <div className="filter-bar" role="tablist" aria-label="Filtrar por grupo de fauna">
-                {SPECIES_CATEGORIES.map((category) => (
+                {categories.map((category) => (
                   <button
                     key={category.id}
                     type="button"
@@ -269,17 +357,15 @@ function App() {
               <input
                 type="search"
                 className="search-box"
-                placeholder="Buscar especie (ej. taricaya, loro)..."
-                aria-label="Buscar especie"
+                placeholder={t.species.searchPlaceholder}
+                aria-label={t.species.searchPlaceholder}
                 value={searchTerm}
                 onChange={(e) => setSearchTerm(e.target.value)}
               />
             </div>
 
             {filteredSpecies.length === 0 ? (
-              <div className="card empty-state">
-                No se encontraron especies con ese filtro. Prueba limpiar la búsqueda.
-              </div>
+              <div className="card empty-state">{t.species.empty}</div>
             ) : (
               <div className="grid-3">
                 {filteredSpecies.map((species) => (
@@ -302,10 +388,12 @@ function App() {
                       </p>
 
                       <p className="species-detail">
-                        <strong>Por qué no es mascota:</strong> {species.whyNotPet}
+                        <strong>{t.species.whyNotPetLabel}</strong> {species.whyNotPet}
                       </p>
 
-                      <p className="species-role">🌱 Rol ecológico: {species.ecologicalRole}</p>
+                      <p className="species-role">
+                        🌱 {t.species.roleLabel} {species.ecologicalRole}
+                      </p>
                     </div>
                   </article>
                 ))}
@@ -314,17 +402,17 @@ function App() {
           </div>
         </section>
 
-        {/* Marco Legal Unificado (justo debajo de las cards de identificación de especies) */}
+        {/* Marco Legal Unificado */}
         <section id="marco-legal" className="section">
           <div className="container">
             <div className="section-header">
-              <span className="eyebrow">Protección Jurídica</span>
-              <h2>{LEGAL_FRAMEWORK.title}</h2>
-              <p>{LEGAL_FRAMEWORK.subtitle}</p>
+              <span className="eyebrow">{legal.eyebrow}</span>
+              <h2>{legal.title}</h2>
+              <p>{legal.subtitle}</p>
             </div>
 
             <div className="grid-3">
-              {LEGAL_FRAMEWORK.laws.map((law) => (
+              {legal.laws.map((law) => (
                 <article key={law.badge} className="card legal-card">
                   <span className="legal-badge">{law.badge}</span>
                   <h3>{law.heading}</h3>
@@ -339,28 +427,25 @@ function App() {
         <section id="prevenir" className="section section-alt">
           <div className="container">
             <div className="section-header">
-              <span className="eyebrow">Prevenir</span>
-              <h2>Educación y buenas prácticas para ciudadanos y turistas</h2>
-              <p>
-                Acciones concretas y responsables para convivir con la biodiversidad amazónica de
-                Loreto respetando la fauna silvestre y las tradiciones locales sostenibles.
-              </p>
+              <span className="eyebrow">{t.prevention.eyebrow}</span>
+              <h2>{t.prevention.title}</h2>
+              <p>{t.prevention.subtitle}</p>
             </div>
 
             <div className="grid-2">
               <article className="card prevention-card earth-accent">
-                <h3>Para ciudadanos de Loreto</h3>
+                <h3>{t.prevention.citizensTitle}</h3>
                 <ul className="check-list">
-                  {PREVENTION_CITIZENS.map((tip) => (
+                  {preventionCitizens.map((tip) => (
                     <li key={tip}>{tip}</li>
                   ))}
                 </ul>
               </article>
 
               <article className="card prevention-card">
-                <h3>Para turistas y visitantes</h3>
+                <h3>{t.prevention.touristsTitle}</h3>
                 <ul className="check-list">
-                  {PREVENTION_TOURISTS.map((tip) => (
+                  {preventionTourists.map((tip) => (
                     <li key={tip}>{tip}</li>
                   ))}
                 </ul>
@@ -373,83 +458,70 @@ function App() {
         <section id="ayudar" className="section">
           <div className="container">
             <div className="section-header">
-              <span className="eyebrow">Cómo ayudar mediante la web</span>
-              <h2>Alerta anónima, canales oficiales y centros de rescate en Loreto</h2>
-              <p>
-                Reporta casos de venta ilegal, tenencia ilícita o animales silvestres en peligro y
-                ubica los canales y centros autorizados en la región.
-              </p>
+              <span className="eyebrow">{t.help.eyebrow}</span>
+              <h2>{t.help.title}</h2>
+              <p>{t.help.subtitle}</p>
             </div>
 
             {/* Formulario horizontal arriba */}
             <div className="card horizontal-form-card" id="reportar">
               <div className="horizontal-form-head">
-                <h3>Alerta / Reporte Anónimo</h3>
-                <p className="muted">
-                  No solicitamos tu nombre ni DNI. Prepara tu reporte para enviarlo por mensaje a{' '}
-                  <strong>Alerta SERFOR</strong>.
-                </p>
+                <h3>{t.help.formTitle}</h3>
+                <p className="muted">{t.help.formSubtitle}</p>
               </div>
 
               <form onSubmit={handleWhatsAppSubmit}>
                 <div className="horizontal-form-grid">
                   <div className="field-group">
-                    <label htmlFor="case-type">Tipo de situación</label>
+                    <label htmlFor="case-type">{t.help.caseTypeLabel}</label>
                     <select
                       id="case-type"
-                      value={caseType}
-                      onChange={(e) => setCaseType(e.target.value)}
+                      value={caseTypeIndex}
+                      onChange={(e) => setCaseTypeIndex(Number(e.target.value))}
                     >
-                      <option value="Venta ilegal en mercado o vía pública">
-                        Venta ilegal en mercado o vía pública
-                      </option>
-                      <option value="Venta por redes sociales / internet">
-                        Venta por redes sociales / internet
-                      </option>
-                      <option value="Tenencia ilegal en vivienda o local turístico">
-                        Tenencia ilegal en vivienda o local turístico
-                      </option>
-                      <option value="Animal silvestre herido o desorientado">
-                        Animal silvestre herido o desorientado
-                      </option>
+                      {t.help.caseTypes.map((optionText, idx) => (
+                        <option key={optionText} value={idx}>
+                          {optionText}
+                        </option>
+                      ))}
                     </select>
                   </div>
 
                   <div className="field-group">
-                    <label htmlFor="species-desc">Especie o descripción breve</label>
+                    <label htmlFor="species-desc">{t.help.speciesLabel}</label>
                     <input
                       id="species-desc"
                       type="text"
                       required
-                      placeholder="Ej. 2 loros en jaula / mono pichico"
+                      placeholder={t.help.speciesPlaceholder}
                       value={speciesDesc}
                       onChange={(e) => setSpeciesDesc(e.target.value)}
                     />
                   </div>
 
                   <div className="field-group">
-                    <label htmlFor="location-desc">Ubicación en Loreto</label>
+                    <label htmlFor="location-desc">{t.help.locationLabel}</label>
                     <div className="location-row">
                       <input
                         id="location-desc"
                         type="text"
                         required
-                        placeholder="Ej. Mercado Belén, distrito..."
+                        placeholder={t.help.locationPlaceholder}
                         value={locationDesc}
                         onChange={(e) => setLocationDesc(e.target.value)}
                       />
                       <button type="button" className="btn btn-outline btn-sm" onClick={handleUseGps}>
-                        {gpsStatus}
+                        {gpsButtonText}
                       </button>
                     </div>
                   </div>
 
                   <div className="field-group">
-                    <label htmlFor="extra-notes">Detalles adicionales (opcional)</label>
+                    <label htmlFor="extra-notes">{t.help.notesLabel}</label>
                     <input
                       id="extra-notes"
                       type="text"
-                      placeholder="Horario, puesto o referencia (adjunta foto en WA)"
+                      placeholder={t.help.notesPlaceholder}
                       value={extraNotes}
                       onChange={(e) => setExtraNotes(e.target.value)}
                     />
@@ -458,14 +530,11 @@ function App() {
 
                 <div className="horizontal-form-actions">
                   <button type="submit" className="btn btn-alert">
-                    ENVIAR A SERFOR 947 588 269
-                  </button>
-                  <button type="button" className="btn btn-outline" onClick={handleCopyReport}>
-                    Copiar texto para plataforma web de SERFOR
+                    {t.help.submitBtn}
                   </button>
                 </div>
 
-                {copyFeedback && <p className="feedback-msg">{copyFeedback}</p>}
+                {gpsFeedback && <p className="feedback-msg">{gpsFeedback}</p>}
               </form>
             </div>
 
@@ -473,14 +542,11 @@ function App() {
             <div className="support-columns">
               {/* Columna izquierda: Canales oficiales de denuncia */}
               <div className="card directory-card">
-                <h3>Canales oficiales de denuncia</h3>
-                <p className="muted">
-                  Comunícate directamente con las autoridades competentes en Loreto y a nivel
-                  nacional.
-                </p>
+                <h3>{t.help.channelsTitle}</h3>
+                <p className="muted">{t.help.channelsSubtitle}</p>
 
                 <div className="channel-list">
-                  {OFFICIAL_CHANNELS.map((channel) => (
+                  {officialChannels.map((channel) => (
                     <div key={channel.name} className="channel-item">
                       <strong>{channel.name}</strong>
                       <p>{channel.detail}</p>
@@ -501,14 +567,11 @@ function App() {
 
               {/* Columna derecha: Directorio de centros de rescate + Mapa interactivo grande */}
               <div className="card directory-card">
-                <h3>Directorio de centros de rescate y mapa en Loreto</h3>
-                <p className="muted">
-                  Haz clic en un centro del directorio para desplegar su información detallada y
-                  ubicarlo exactamente en el mapa.
-                </p>
+                <h3>{t.help.centersTitle}</h3>
+                <p className="muted">{t.help.centersSubtitle}</p>
 
                 <div className="centers-selector" role="list" aria-label="Centros en Loreto">
-                  {RESCUE_CENTERS.map((center) => (
+                  {rescueCenters.map((center) => (
                     <button
                       key={center.id}
                       type="button"
@@ -538,14 +601,11 @@ function App() {
                     </ul>
                   </div>
                 ) : (
-                  <p className="map-hint">
-                    Ningún centro seleccionado aún. Selecciona uno de los centros arriba (o toca un
-                    marcador naranja en el mapa) para ver su ficha y ubicación exacta.
-                  </p>
+                  <p className="map-hint">{t.help.mapHint}</p>
                 )}
 
                 <LoretoMap
-                  locations={RESCUE_CENTERS}
+                  locations={rescueCenters}
                   selectedLocation={selectedCenter}
                   onSelectLocation={handleSelectCenter}
                 />
@@ -560,51 +620,48 @@ function App() {
         <div className="container footer-grid">
           <div>
             <h4>FaunaViva Loreto</h4>
-            <p>
-              Tecnología que protege, conciencia que libera. Plataforma educativa y ciudadana contra
-              el tráfico ilegal de fauna silvestre en la región Loreto, Perú.
-            </p>
+            <p>{t.footer.desc}</p>
           </div>
 
           <div>
-            <h4>Enlaces rápidos</h4>
+            <h4>{t.footer.linksTitle}</h4>
             <ul>
               <li>
-                <a href="#problema">El Problema en Loreto</a>
+                <a href="#problema">{t.nav.mobileProblem}</a>
               </li>
               <li>
-                <a href="#identificar">Guía de Especies</a>
+                <a href="#identificar">{t.nav.mobileSpecies}</a>
               </li>
               <li>
-                <a href="#marco-legal">Marco Legal</a>
+                <a href="#marco-legal">{t.nav.legal}</a>
               </li>
               <li>
-                <a href="#prevenir">Prevención</a>
+                <a href="#prevenir">{t.nav.prevent}</a>
               </li>
               <li>
-                <a href="#reportar">Alerta Anónima</a>
+                <a href="#reportar">{t.nav.alertBtn}</a>
               </li>
             </ul>
           </div>
 
           <div>
-            <h4>Emergencia ambiental</h4>
+            <h4>{t.footer.emergencyTitle}</h4>
             <ul>
               <li>Alerta SERFOR (WhatsApp): 947 588 269</li>
               <li>GERFOR Loreto: +51 929 970 825</li>
               <li>Policía Nacional / Ecológica: 105</li>
-              <li>Denuncia Web: appweb.serfor.gob.pe/alertaserfor</li>
+              <li>Web: appweb.serfor.gob.pe/alertaserfor</li>
             </ul>
           </div>
         </div>
 
         <div className="container footer-bottom">
-          <p>© 2026 FaunaViva Loreto · Proyecto educativo y de impacto social para la Amazonía.</p>
+          <p>{t.footer.copyright}</p>
         </div>
       </footer>
 
       <a href="#reportar" className="btn btn-alert btn-sm floating-alert">
-        🚨 Reportar
+        {t.floatingReport}
       </a>
     </>
   )

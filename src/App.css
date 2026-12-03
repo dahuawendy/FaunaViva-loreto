@@ -17,7 +17,7 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 1rem;
+  gap: 0.9rem;
   padding: 0.85rem 0;
 }
 
@@ -29,6 +29,7 @@
   font-family: 'Outfit', system-ui, sans-serif;
   font-size: 1.15rem;
   font-weight: 600;
+  flex-shrink: 0;
 }
 
 .brand-mark {
@@ -44,14 +45,15 @@
 .nav-links {
   display: flex;
   align-items: center;
-  gap: 1.4rem;
+  gap: 1.05rem;
 }
 
 .nav-links a {
   color: var(--text-main);
-  font-size: 0.93rem;
+  font-size: 0.9rem;
   font-weight: 600;
   transition: color 0.15s ease;
+  white-space: nowrap;
 }
 
 .nav-links a:hover {
@@ -62,6 +64,62 @@
   display: flex;
   align-items: center;
   gap: 0.65rem;
+}
+
+/* Botón Traductor Esp-Eng con banderas */
+.lang-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  background: #ffffff;
+  border: 1px solid #9ad9cb;
+  border-radius: 999px;
+  padding: 0.36rem 0.72rem;
+  cursor: pointer;
+  color: var(--green-deep);
+  font-size: 0.84rem;
+  font-weight: 700;
+  transition: background-color 0.15s ease, border-color 0.15s ease;
+  white-space: nowrap;
+}
+
+.lang-toggle:hover {
+  background: #eaf8f2;
+  border-color: var(--green-leaf);
+}
+
+.lang-toggle--mobile {
+  align-self: flex-start;
+  margin-top: 0.25rem;
+}
+
+.flag-svg {
+  width: 18px;
+  height: 12px;
+  border-radius: 2px;
+  border: 1px solid rgba(12, 59, 46, 0.18);
+  flex-shrink: 0;
+}
+
+.lang-label {
+  color: var(--text-muted);
+  font-weight: 600;
+}
+
+.lang-code {
+  opacity: 0.55;
+  transition: opacity 0.15s ease;
+}
+
+.lang-code.active {
+  opacity: 1;
+  color: var(--green-leaf);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.lang-sep {
+  opacity: 0.45;
 }
 
 .menu-toggle {
@@ -143,7 +201,7 @@
   background: #eaf8f2;
 }
 
-/* Hero (Verde claro mezclado con celeste claro) */
+/* Hero */
 .hero {
   position: relative;
   overflow: hidden;
@@ -495,7 +553,7 @@
   color: var(--text-muted);
 }
 
-/* Marco Legal Unificado (debajo de las cards de especies) */
+/* Marco Legal Unificado */
 .legal-card {
   border-top: 4px solid var(--earth);
   display: flex;
@@ -864,13 +922,27 @@
   z-index: 60;
 }
 
-@media (max-width: 1024px) {
+@media (max-width: 1080px) {
   .horizontal-form-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
   .support-columns {
     grid-template-columns: 1fr;
+  }
+
+  .nav-links,
+  .nav-desktop-cta,
+  .nav-desktop-lang {
+    display: none;
+  }
+
+  .menu-toggle {
+    display: inline-flex;
+  }
+
+  .mobile-menu.open {
+    display: flex;
   }
 }
 
@@ -881,19 +953,6 @@
   .footer-grid,
   .centers-selector {
     grid-template-columns: 1fr;
-  }
-
-  .nav-links,
-  .nav-desktop-cta {
-    display: none;
-  }
-
-  .menu-toggle {
-    display: inline-flex;
-  }
-
-  .mobile-menu.open {
-    display: flex;
   }
 
   .floating-alert {
